@@ -1,0 +1,491 @@
+
+
+<!DOCTYPE html>
+
+<html lang="tr">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Atölye Stok Takip V2</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;background:#f5f7fa;color:#202b3c;font-family:Arial,sans-serif}
+
+header{height:65px;background:white;border-bottom:1px solid #e5eaf0;display:flex;align-items:center;padding:0 18px;gap:15px;position:sticky;top:0}
+
+button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px}
+
+.menu{background:#f1f4f8;font-size:20px}
+
+.layout{display:flex}
+
+aside{width:230px;background:white;min-height:calc(100vh - 65px);padding:18px 12px}
+
+nav button{display:block;width:100%;text-align:left;background:white;margin:5px 0;color:#465367}
+
+nav button.active,nav button:hover{background:#edf3ff;color:#2864dc}
+
+main{padding:25px;width:100%;max-width:1100px;margin:auto}
+
+h1{font-size:25px;margin:0 0 8px}
+
+.muted{color:#8490a0;font-size:13px}
+
+.card{background:white;border:1px solid #e7ebf0;border-radius:15px;padding:18px;margin:18px 0}
+
+.primary{background:#2864dc;color:white}
+
+.secondary{background:#edf2f8;color:#344256}
+
+input{padding:11px;border:1px solid #dfe5ed;border-radius:9px;width:100%;margin:5px 0 12px}
+
+table{width:100%;border-collapse:collapse;min-width:620px}
+
+th,td{text-align:left;padding:13px 10px;border-bottom:1px solid #edf0f4;font-size:13px}
+
+th{color:#8290a0}
+
+.scroll{overflow:auto}
+
+.actions{display:flex;gap:5px;flex-wrap:wrap}
+
+.actions button{padding:7px 9px;font-size:12px}
+
+.good{color:#16865b}
+
+.low{color:#c46b24}
+
+#modal{display:none;position:fixed;inset:0;background:#0006;align-items:center;justify-content:center;padding:15px}
+
+.modalbox{background:white;border-radius:16px;padding:22px;width:100%;max-width:400px}
+
+@media(max-width:700px){
+
+.layout{display:block}
+
+aside{width:100%;min-height:auto}
+
+nav{display:flex;flex-wrap:wrap}
+
+nav button{width:auto}
+
+main{padding:15px}
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+<button class="menu" onclick="toggleMenu()">☰</button>
+
+<div><b>ATÖLYE STOK</b><div class="muted">Kalıphane ve enjeksiyon</div></div>
+
+</header>
+
+<div class="layout">
+
+<aside id="sidebar">
+
+<nav>
+
+<button class="active" onclick="showPage('home',this)">⌂ Ana sayfa</button>
+
+<button onclick="showPage('raw',this)">◈ Ham maddeler</button>
+
+<button onclick="showPage('bolts',this)">⚙ Cıvatalar</button>
+
+<button onclick="showPage('pins',this)">↗ İtici pimler</button>
+
+</nav>
+
+</aside>
+
+<main id="content"></main>
+
+</div>
+
+<div id="modal">
+
+<div class="modalbox">
+
+<h3 id="modalTitle">İşlem</h3>
+
+<div class="muted" id="modalInfo"></div>
+
+<label>Miktar</label>
+
+<input id="amount" type="number" min="0.001" step="any" placeholder="Miktar gir">
+
+<label>Açıklama</label>
+
+<input id="note" placeholder="İsteğe bağlı açıklama">
+
+<button class="primary" onclick="confirmMovement()">Kaydet</button>
+
+<button class="secondary" onclick="closeModal()">Vazgeç</button>
+
+</div>
+
+</div>
+
+<script>
+
+const data={
+
+raw:{
+
+title:"Ham madde stoğu",unit:"kg",
+
+items:[{id:1,name:"ABS",qty:25}]
+
+},
+
+bolts:{
+
+title:"Cıvata stoğu",unit:"adet",
+
+items:[{id:1,name:"M8 Alyan cıvata",qty:100}]
+
+},
+
+pins:{
+
+title:"İtici pim stoğu",unit:"adet",
+
+items:[{id:1,name:"3 mm Silindirik başlı itici pim",qty:25}]
+
+}
+
+};
+
+let history=JSON.parse(localStorage.getItem("historyV2")||"[]");
+
+let current=null;
+
+function persist(){
+
+ localStorage.setItem("stockV2",JSON.stringify(data));
+
+ localStorage.setItem("historyV2",JSON.stringify(history));
+
+}
+
+function restore(){
+
+ const saved=JSON.parse(localStorage.getItem("stockV2")||"null");
+
+ if(saved){
+
+  Object.keys(data).forEach(k=>{
+
+   if(saved[k])data[k].items=saved[k].items;
+
+  });
+
+ }
+
+}
+
+restore();
+
+function toggleMenu(){
+
+ const s=document.getElementById("sidebar");
+
+ s.style.display=s.style.display==="none"?"block":"";
+
+}
+
+function showPage(page,button){
+
+ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+
+ if(button)button.classList.add("active");
+
+ if(page==="home"){
+
+  document.getElementById("content").innerHTML=`
+
+   <h1>Ana sayfa</h1>
+
+   <p class="muted">Atölyenin genel stok durumu</p>
+
+   <div class="card">
+
+   <h3>Toplam ürün çeşidi</h3>
+
+   ${Object.values(data).reduce((n,x)=>n+x.items.length,0)}
+
+   </div>
+
+   ${Object.keys(data).map(k=>`
+
+    <div class="card">
+
+    <b>${data[k].title}</b>
+
+    <p>${data[k].items.length} ürün</p>
+
+    <button class="primary" onclick="showPage('${k}')">Stoğu aç</button>
+
+    </div>`).join("")}`;
+
+  return;
+
+ }
+
+ renderStock(page);
+
+}
+
+function renderStock(key){
+
+ const d=data[key];
+
+ const c=document.getElementById("content");
+
+ c.innerHTML=`
+
+ <h1>${d.title}</h1>
+
+ <p class="muted">Ürünlerini ve stok hareketlerini buradan yönetebilirsin.</p>
+
+ <div class="card">
+
+ <button class="primary" onclick="addProduct('${key}')">+ Ürün ekle</button>
+
+ <div class="scroll">
+
+ <table>
+
+ <thead><tr><th>Ürün</th><th>Stok</th><th>Birim</th><th>İşlemler</th></tr></thead>
+
+ <tbody>
+
+ ${d.items.map(x=>`
+
+ <tr>
+
+ <td>${escapeHTML(x.name)}</td>
+
+ <td>${x.qty}</td>
+
+ <td>${d.unit}</td>
+
+ <td><div class="actions">
+
+ <button class="secondary" onclick="movement('${key}',${x.id},'out')">Kullan</button>
+
+ <button class="secondary" onclick="movement('${key}',${x.id},'in')">Giriş</button>
+
+ <button class="secondary" onclick="editProduct('${key}',${x.id})">Düzenle</button>
+
+ <button class="secondary" onclick="deleteProduct('${key}',${x.id})">Sil</button>
+
+ </div></td>
+
+ </tr>`).join("")}
+
+ </tbody>
+
+ </table>
+
+ </div>
+
+ </div>
+
+ <div class="card">
+
+ <h3>Stok hareket geçmişi</h3>
+
+ <div class="scroll">
+
+ <table>
+
+ <thead><tr><th>Tarih ve saat</th><th>Ürün</th><th>İşlem</th><th>Miktar</th><th>Kalan</th><th>Açıklama</th></tr></thead>
+
+ <tbody>
+
+ ${history.filter(h=>h.category===key).slice().reverse().map(h=>`
+
+ <tr>
+
+ <td>${h.time}</td>
+
+ <td>${escapeHTML(h.name)}</td>
+
+ <td>${h.type==="out"?"Kullanım":"Stok girişi"}</td>
+
+ <td>${h.type==="out"?"-":"+"}${h.amount}</td>
+
+ <td>${h.balance}</td>
+
+ <td>${escapeHTML(h.note||"-")}</td>
+
+ </tr>`).join("")||'<tr><td colspan="6">Henüz hareket yok.</td></tr>'}
+
+ </tbody>
+
+ </table>
+
+ </div>
+
+ </div>`;
+
+}
+
+function escapeHTML(v){
+
+ return String(v).replace(/[&<>"']/g,c=>({
+
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+
+ }[c]));
+
+}
+
+function movement(key,id,type){
+
+ current={key,id,type};
+
+ const item=data[key].items.find(x=>x.id===id);
+
+ document.getElementById("modalTitle").textContent=
+
+ type==="out"?"Stoktan kullanım":"Stok girişi";
+
+ document.getElementById("modalInfo").textContent=
+
+ item.name+" | Mevcut stok: "+item.qty+" "+data[key].unit;
+
+ document.getElementById("amount").value="";
+
+ document.getElementById("note").value="";
+
+ document.getElementById("modal").style.display="flex";
+
+}
+
+function closeModal(){
+
+ document.getElementById("modal").style.display="none";
+
+ current=null;
+
+}
+
+function confirmMovement(){
+
+ if(!current)return;
+
+ const {key,id,type}=current;
+
+ const item=data[key].items.find(x=>x.id===id);
+
+ const amount=Number(document.getElementById("amount").value);
+
+ if(!amount||amount<=0){alert("Geçerli bir miktar gir.");return}
+
+ if(type==="out"&&amount>item.qty){
+
+  alert("Yeterli stok yok! Mevcut stok: "+item.qty);
+
+  return;
+
+ }
+
+ item.qty+=type==="in"?amount:-amount;
+
+ history.push({
+
+ category:key,name:item.name,type,amount,
+
+ balance:item.qty,
+
+ note:document.getElementById("note").value,
+
+ time:new Date().toLocaleString("tr-TR")
+
+ });
+
+ persist();
+
+ closeModal();
+
+ renderStock(key);
+
+}
+
+function addProduct(key){
+
+ const name=prompt("Ürün adı:");
+
+ if(!name)return;
+
+ const qty=Number(prompt("Başlangıç stok miktarı:"));
+
+ if(!Number.isFinite(qty)||qty<0)return;
+
+ const id=Date.now();
+
+ data[key].items.push({id,name,qty});
+
+ persist();
+
+ renderStock(key);
+
+}
+
+function editProduct(key,id){
+
+ const item=data[key].items.find(x=>x.id===id);
+
+ const name=prompt("Ürün adı:",item.name);
+
+ if(!name)return;
+
+ const qty=Number(prompt("Stok miktarı:",item.qty));
+
+ if(!Number.isFinite(qty)||qty<0)return;
+
+ item.name=name;
+
+ item.qty=qty;
+
+ persist();
+
+ renderStock(key);
+
+}
+
+function deleteProduct(key,id){
+
+ if(!confirm("Ürün silinsin mi?"))return;
+
+ data[key].items=data[key].items.filter(x=>x.id!==id);
+
+ persist();
+
+ renderStock(key);
+
+}
+
+showPage("home");
+
+</script>
+
+</body>
+
+</html>
